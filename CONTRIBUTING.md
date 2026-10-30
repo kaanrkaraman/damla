@@ -4,16 +4,16 @@
 
 ```sh
 git config core.hooksPath .githooks
-npm ci
+bun install
 uv sync
 scripts/lint.sh
 ```
 
-You need Xcode, [uv](https://docs.astral.sh/uv/) and Node.
+You need Xcode, [uv](https://docs.astral.sh/uv/) and [Bun](https://bun.sh).
 
 ## Layout
 
-- `extension/src` is the Safari extension in TypeScript. `npm run build` bundles it into `extension/dist`.
+- `extension/src` is the browser extension in TypeScript. `bun run build` bundles it into `extension/dist` (Safari) and `extension/dist-chromium`; `bun run dev` rebuilds unminified with sourcemaps on every change.
 - `helper/server.py` is the local download helper. It uses only the standard library.
 - `Damla/` is the Xcode project for the app and the extension wrapper.
 - `packaging/` builds, signs, notarizes and releases the app.
