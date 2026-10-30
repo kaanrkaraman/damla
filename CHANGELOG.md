@@ -4,6 +4,8 @@ All notable changes to Damla. Each release section is shown to users in the upda
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-10-30
+
 ### Added
 - The extension also runs in Chrome. Load the folder from `Damla-Chrome-<version>.zip` unpacked; downloads still go through the Damla app, and cookies come from the browser that started the download.
 
