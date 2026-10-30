@@ -4,7 +4,7 @@ import sys
 
 MAX_FILE_BYTES = 1_000_000
 FORBIDDEN_PATHS = re.compile(
-    r"(^|/)(packaging/(build|cache)/|node_modules/|extension/dist/|\.venv/)|\.(p12|p8|cer|csr|pem|key|mobileprovision)$"
+    r"(^|/)(packaging/(build|cache)/|node_modules/|extension/dist(-chromium)?/|\.venv/)|\.(p12|p8|cer|csr|pem|key|mobileprovision)$"
 )
 SECRET_PATTERNS = {
     "private key": re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),

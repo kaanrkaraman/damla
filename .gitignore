@@ -14,6 +14,7 @@ __pycache__/
 appcast.xml
 node_modules/
 extension/dist/
+extension/dist-chromium/
 .venv/
 .ruff_cache/
 .pytest_cache/
