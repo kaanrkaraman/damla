@@ -20,7 +20,10 @@ HOME = Path.home()
 APP_DIR = HOME / "Library" / "Application Support" / "Damla"
 SETTINGS_FILE = APP_DIR / "settings.json"
 HISTORY_FILE = APP_DIR / "history.json"
-BROWSERS = {"safari-web-extension://": "safari", "chrome-extension://": "chrome"}
+# Safari gives each install a random origin, so only its scheme can be checked;
+# the Chromium build pins its ID with the manifest key.
+CHROMIUM_ORIGIN = "chrome-extension://dbdjncakghcibcnjhldjijmljdhbhjcd"
+BROWSERS = {"safari-web-extension://": "safari", CHROMIUM_ORIGIN: "chrome"}
 PORT = 7560
 API_VERSION = 1
 HOSTS = (f"127.0.0.1:{PORT}", f"localhost:{PORT}")
