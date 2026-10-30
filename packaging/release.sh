@@ -27,8 +27,16 @@ cp "$DMG" "$STAGE/"
 cp "$STAGE/appcast.xml" "$OUT/appcast.xml"
 echo "appcast: $OUT/appcast.xml"
 
+# Built after the appcast so generate_appcast doesn't take the zip for an app update.
+CHROME="$STAGE/Damla-Chrome-$VERSION"
+CHROME_ZIP="$OUT/Damla-Chrome-$VERSION.zip"
+cp -R "$ROOT/extension/dist-chromium" "$CHROME"
+rm -f "$CHROME_ZIP"
+ditto -c -k --norsrc --keepParent "$CHROME" "$CHROME_ZIP"
+echo "chrome: $CHROME_ZIP"
+
 if [ "${PUBLISH:-}" = "1" ]; then
-  gh release create "v$VERSION" "$DMG" "$OUT/appcast.xml" --repo "$REPO" --title "Damla $VERSION" --notes-file "$NOTES"
+  gh release create "v$VERSION" "$DMG" "$CHROME_ZIP" "$OUT/appcast.xml" --repo "$REPO" --title "Damla $VERSION" --notes-file "$NOTES"
 else
   echo "set PUBLISH=1 to upload the release with gh"
 fi
