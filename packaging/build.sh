@@ -21,7 +21,7 @@ sign() {
 "$HERE/build-ffmpeg.sh"
 
 echo "== Extension build"
-(cd "$ROOT" && npm ci --silent && npm run --silent typecheck && npm run --silent build)
+(cd "$ROOT" && bun install --frozen-lockfile --silent && bun run --silent typecheck && bun run --silent build)
 
 echo "== Xcode Release build"
 rm -rf "$OUT/dd"
