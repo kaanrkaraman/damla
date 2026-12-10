@@ -56,7 +56,7 @@ sed "s/@FFMPEG_VERSION@/$FFMPEG_VERSION/" "$HERE/app/NOTICE.txt" > "$RES/license
 
 echo "== Signing ($SIGN_ID)"
 while IFS= read -r f; do
-  if file -b "$f" | grep -q "Mach-O"; then
+  if [[ "$(file -b "$f")" == *Mach-O* ]]; then
     case "$(basename "$f")" in
       python3.*) sign "$f" --entitlements "$HERE/app/tool.entitlements" ;;
       *) sign "$f" ;;

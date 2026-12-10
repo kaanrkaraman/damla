@@ -1,4 +1,12 @@
+from collections import deque
+from typing import TYPE_CHECKING
+
 import server
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    import pytest
 
 M1 = {"h264": "avc", "hevc": "hvc|hev"}
 M3 = {**M1, "av1": "av01"}
@@ -113,3 +121,24 @@ def test_cookies_come_from_the_requesting_browser() -> None:
     assert cmd[cmd.index("--cookies-from-browser") + 1] == "chrome"
     assert server.browser_for("safari-web-extension://abc") == "safari"
     assert server.browser_for(None) == "safari"
+
+
+def test_command_enables_concurrent_fragments() -> None:
+    cmd = server.command(JOB, settings(), M1)
+    assert cmd[cmd.index("-N") + 1] == "8"
+
+
+def test_drain_stderr_bounds_line_count() -> None:
+    lines: deque[str] = deque(maxlen=server.MAX_STDERR_LINES)
+    server.drain_stderr((f"line {i}\n" for i in range(server.MAX_STDERR_LINES + 50)), lines)
+    assert len(lines) == server.MAX_STDERR_LINES
+    assert lines[0] == "line 50"
+    assert lines[-1] == f"line {server.MAX_STDERR_LINES + 49}"
+
+
+def test_save_json_writes_atomically(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(server, "APP_DIR", tmp_path)
+    target = tmp_path / "settings.json"
+    server.save_json(target, {"quality": "1080"})
+    assert server.load_json(target, {}) == {"quality": "1080"}
+    assert list(tmp_path.iterdir()) == [target]

@@ -1,3 +1,4 @@
+import contextlib
 import itertools
 import json
 import os
@@ -10,11 +11,15 @@ import threading
 import time
 import urllib.request
 import uuid
+from collections import deque
 from functools import cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
 
 HOME = Path.home()
 APP_DIR = HOME / "Library" / "Application Support" / "Damla"
@@ -35,6 +40,8 @@ MAX_RUNNING_PERCENT = 99
 MAX_MESSAGE = 300
 MAX_TITLE = 200
 MAX_PROMPT = 120
+MAX_BODY = 1_048_576
+MAX_STDERR_LINES = 200
 PARENT_POLL_SECONDS = 2
 FIRST_AV1_CHIP = 3
 BREW_TIMEOUT = 300
@@ -94,9 +101,13 @@ def load_json[T](path: Path, default: T) -> T:
 
 def save_json(path: Path, data: object) -> None:
     APP_DIR.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False))
-    tmp.replace(path)
+    tmp = path.with_name(f".{path.name}.{uuid.uuid4().hex[:8]}.tmp")
+    try:
+        tmp.write_text(json.dumps(data, ensure_ascii=False))
+        tmp.replace(path)
+    except OSError:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 def clean_settings(raw: dict[str, Any], base: Settings) -> Settings:
@@ -130,14 +141,16 @@ def public(job: Job) -> Job:
 
 
 def settings_view() -> Settings:
-    return {**SETTINGS, "folder_label": SETTINGS["folder"].replace(str(HOME), "~", 1)}
+    with LOCK:
+        snapshot = dict(SETTINGS)
+    return {**snapshot, "folder_label": snapshot["folder"].replace(str(HOME), "~", 1)}
 
 
 def ytdlp_version() -> str:
+    with LOCK:
+        cmd = list(TOOL["cmd"])
     try:
-        return subprocess.run(
-            [*TOOL["cmd"], "--version"], capture_output=True, text=True, env=ENV, check=False
-        ).stdout.strip()
+        return subprocess.run([*cmd, "--version"], capture_output=True, text=True, env=ENV, check=False).stdout.strip()
     except OSError:
         return ""
 
@@ -218,7 +231,8 @@ def download_ytdlp() -> list[str]:
 
 
 def update_ytdlp() -> dict[str, Any]:
-    command_line = TOOL["cmd"]
+    with LOCK:
+        command_line = list(TOOL["cmd"])
     real = str(Path(command_line[0]).resolve())
     try:
         if len(command_line) == 1 and ("/Cellar/" in real or real.startswith("/opt/homebrew")):
@@ -233,18 +247,23 @@ def update_ytdlp() -> dict[str, Any]:
             ok, tail = r.returncode == 0, (r.stderr or r.stdout).strip().splitlines()[-1:]
             msg = tail[0][:200] if tail else ""
         else:
-            TOOL["cmd"], ok, msg = download_ytdlp(), True, ""
+            new_cmd, ok, msg = download_ytdlp(), True, ""
+            with LOCK:
+                TOOL["cmd"] = new_cmd
     except (OSError, subprocess.TimeoutExpired) as e:
         return {"ok": False, "msg": str(e)[:200]}
-    TOOL["ytdlp"] = ytdlp_version()
+    version = ytdlp_version()
     with LOCK:
+        TOOL["ytdlp"] = version
         UPDATES["checked"] = 0.0
     threading.Thread(target=check_updates, daemon=True).start()
-    return {"ok": ok, "version": TOOL["ytdlp"], "msg": msg}
+    return {"ok": ok, "version": version, "msg": msg}
 
 
 def load_ytdlp_version() -> None:
-    TOOL["ytdlp"] = ytdlp_version()
+    version = ytdlp_version()
+    with LOCK:
+        TOOL["ytdlp"] = version
 
 
 def has_av1_decoder(brand: str) -> bool:
@@ -265,10 +284,14 @@ def native_format(codecs: dict[str, str]) -> str:
 
 
 def command(job: Job, s: Settings, codecs: dict[str, str]) -> list[str]:
+    with LOCK:
+        tool_cmd = list(TOOL["cmd"])
     cmd = [
-        *TOOL["cmd"],
+        *tool_cmd,
         "--no-playlist",
         "--no-warnings",
+        "-N",
+        "8",
         "-q",
         "--progress",
         "--newline",
@@ -304,6 +327,7 @@ def video_codec(path: str) -> str:
     return m.group(1) if m else ""
 
 
+@cache
 def h264_encoder() -> list[str]:
     out = subprocess.run(
         ["ffmpeg", "-hide_banner", "-encoders"], capture_output=True, text=True, env=ENV, check=False
@@ -396,6 +420,13 @@ def settle(job: Job, s: Settings, outcome: tuple[int, str, list[str]]) -> bool:
     return succeeded and s["reveal"]
 
 
+def drain_stderr(stream: Iterable[str], out: deque[str]) -> None:
+    for raw in stream:
+        line = raw.strip()
+        if line:
+            out.append(line)
+
+
 def run(job: Job, s: Settings) -> None:
     outcome: tuple[int, str, list[str]] = (1, "", ["@missing"])
     try:
@@ -407,12 +438,20 @@ def run(job: Job, s: Settings) -> None:
     else:
         with LOCK:
             job["proc"] = proc
+        err_lines: deque[str] = deque(maxlen=MAX_STDERR_LINES)
+        err_thread: threading.Thread | None = None
+        if proc.stderr is not None:
+            err_thread = threading.Thread(target=drain_stderr, args=(proc.stderr, err_lines), daemon=True)
+            err_thread.start()
         path = read_output(job, proc)
-        err = proc.stderr.read().strip().splitlines() if proc.stderr else []
+        if err_thread is not None:
+            err_thread.join()
         code = proc.wait()
-        if code == 0 and path and s["quality"] != "audio":
+        with LOCK:
+            cancelled = job["state"] == "cancelled"
+        if code == 0 and path and s["quality"] != "audio" and not cancelled:
             path = ensure_playable(job, path)
-        outcome = (code, path, err)
+        outcome = (code, path, list(err_lines))
     if settle(job, s, outcome):
         subprocess.run(["open", "-R", job["path"]], check=False)
     pump()
@@ -492,7 +531,8 @@ def cancel(job_id: str) -> bool:
         job["state"], job["finished"] = "cancelled", time.time()
         proc = job.get("proc")
     if proc:
-        proc.terminate()
+        with contextlib.suppress(OSError):
+            proc.terminate()
     return True
 
 
@@ -523,14 +563,16 @@ def pick_folder(prompt: str) -> str:
 def choose_folder(body: dict[str, Any]) -> Settings:
     folder = pick_folder(str(body.get("prompt") or "Choose a folder"))
     if folder:
-        SETTINGS.update(clean_settings({"folder": folder}, SETTINGS))
-        save_json(SETTINGS_FILE, SETTINGS)
+        with LOCK:
+            SETTINGS.update(clean_settings({"folder": folder}, SETTINGS))
+            save_json(SETTINGS_FILE, SETTINGS)
     return {"settings": settings_view()}
 
 
 def store_settings(body: dict[str, Any]) -> Settings:
-    SETTINGS.update(clean_settings(body, SETTINGS))
-    save_json(SETTINGS_FILE, SETTINGS)
+    with LOCK:
+        SETTINGS.update(clean_settings(body, SETTINGS))
+        save_json(SETTINGS_FILE, SETTINGS)
     pump()
     return {"settings": settings_view()}
 
@@ -580,11 +622,12 @@ def is_allowed(origin: str | None, host: str | None, *, write: bool) -> bool:
 
 
 class Handler(BaseHTTPRequestHandler):
-    def _reply(self, code: int, body: dict[str, Any]) -> None:
+    def _reply(self, code: int, body: dict[str, Any], *, cors_origin: str = "") -> None:
         data = json.dumps(body, ensure_ascii=False).encode()
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Access-Control-Allow-Origin", self.headers.get("Origin", ""))
+        if cors_origin:
+            self.send_header("Access-Control-Allow-Origin", cors_origin)
         self.send_header("Access-Control-Allow-Headers", "Content-Type")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, OPTIONS")
         self.send_header("Content-Length", str(len(data)))
@@ -594,6 +637,8 @@ class Handler(BaseHTTPRequestHandler):
     def _body(self) -> dict[str, Any]:
         try:
             length = int(self.headers.get("Content-Length", 0))
+            if not 0 <= length <= MAX_BODY:
+                return {}
             data = json.loads(self.rfile.read(length) or b"{}")
         except ValueError:
             return {}
@@ -606,12 +651,13 @@ class Handler(BaseHTTPRequestHandler):
             self._reply(403, {"error": "forbidden"})
             return
         parts = urlparse(self.path).path.strip("/").split("/")
-        self._reply(*route(self.command, parts, self._body(), origin))
+        code, payload = route(self.command, parts, self._body(), origin)
+        self._reply(code, payload, cors_origin=origin or "")
 
     def do_OPTIONS(self) -> None:
         origin = self.headers.get("Origin")
         allowed = is_allowed(origin, self.headers.get("Host"), write=True)
-        self._reply(204 if allowed else 403, {})
+        self._reply(204 if allowed else 403, {}, cors_origin=origin or "" if allowed else "")
 
     def do_GET(self) -> None:
         self._handle(write=False)
