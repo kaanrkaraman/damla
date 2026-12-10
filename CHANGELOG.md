@@ -4,6 +4,18 @@ All notable changes to Damla. Each release section is shown to users in the upda
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-10
+
+### Changed
+- Downloads now fetch up to 8 video fragments in parallel for faster HLS and DASH downloads.
+- Inline download buttons batch layout reads and skip redundant redraws while scrolling or when tabs are in the background.
+
+### Fixed
+- Restored inline download buttons on X after X removed `data-testid` attributes from posts, including quote posts with quoted videos.
+- Inline download buttons hide when covered by modals or sticky headers, stay deduplicated per post, and move cleanly into Instagram post modals.
+- Starting a download from the popup now updates the toolbar badge and inline page buttons.
+- Fixed a rare helper deadlock on verbose `yt-dlp` stderr output and hardened settings/history file writes against concurrent requests.
+
 ## [0.8.0] - 2026-10-30
 
 ### Added
