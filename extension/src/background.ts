@@ -35,7 +35,8 @@ const setIcon = (tabId: number, found: boolean) => browser.action.setIcon({ tabI
 browser.runtime.onMessage.addListener(
   (message: BackgroundMessage, sender: browser.runtime.MessageSender, sendResponse: (reply: unknown) => void) => {
     if ("type" in message) {
-      if (sender.tab?.id !== undefined) setIcon(sender.tab.id, message.found);
+      if (message.type === "track") void trackBadge();
+      else if (sender.tab?.id !== undefined) setIcon(sender.tab.id, message.found);
       return undefined;
     }
     if (!("api" in message)) return undefined;

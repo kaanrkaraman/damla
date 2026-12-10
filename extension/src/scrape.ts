@@ -65,17 +65,31 @@ const clip = (str: string, max: number): string => (str.length > max ? `${str.sl
 const genericLabels = (): string[] => [t("tweetVideo"), t("igVideo"), t("ytVideo"), t("fbVideo")];
 export const isGeneric = (label: string): boolean => genericLabels().includes(label);
 
+const X_STATUS_PATH = /^\/\w+\/status\/\d+$/;
+
+function xStatusScope(video: HTMLVideoElement, article: Element): { link: HTMLAnchorElement; scope: Element } | null {
+  // Walk up from the video so a quoted post with its own status link resolves to the quoted post, not the outer wrapper.
+  for (let el: Element | null = video.parentElement; el; el = el === article ? null : el.parentElement) {
+    const link = [...el.querySelectorAll<HTMLAnchorElement>('a[href*="/status/"]')].find((a) => X_STATUS_PATH.test(a.pathname));
+    if (link) return { link, scope: el };
+  }
+  return null;
+}
+
 function xPosts(): Post[] {
   const out: Post[] = [];
-  for (const article of document.querySelectorAll('article[data-testid="tweet"]')) {
-    const player = article.querySelector('[data-testid="videoPlayer"]');
-    const link = article.querySelector("time")?.closest("a");
-    if (!player || !link) continue;
+  // X stripped data-testid from posts in late 2026, so match on structure.
+  for (const article of document.querySelectorAll("article")) {
+    const video = article.querySelector("video");
+    if (!video) continue;
+    const found = xStatusScope(video, article);
+    if (!found) continue;
+    const label = [...found.scope.querySelectorAll("[lang]")].map((el) => innerText(el).trim()).find(Boolean) || t("tweetVideo");
     out.push({
-      url: canon(link.href),
-      label: innerText(article.querySelector('[data-testid="tweetText"]')) || t("tweetVideo"),
-      thumb: player.querySelector("video")?.poster || "",
-      mount: player,
+      url: canon(found.link.href),
+      label,
+      thumb: video.poster,
+      mount: video.parentElement,
     });
   }
   return out;
@@ -117,7 +131,12 @@ function igLabel(user: string, caption: string | undefined): string {
 function igPosts(): Post[] {
   const out: Post[] = [];
   const inFeed = new Set<Element>();
-  for (const article of document.querySelectorAll("article")) {
+  // Inspect open post modals before feed articles so the modal wins URL deduplication.
+  const articles = [
+    ...document.querySelectorAll('[role="dialog"] article'),
+    ...[...document.querySelectorAll("article")].filter((article) => !article.closest('[role="dialog"]')),
+  ];
+  for (const article of articles) {
     const video = article.querySelector("video");
     const link = article.querySelector<HTMLAnchorElement>('a[href*="/p/"], a[href*="/reel/"]');
     if (!video || !link) continue;

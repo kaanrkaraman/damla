@@ -28,10 +28,16 @@ browser.runtime.onMessage.addListener((message: ContentMessage | { type: "scan" 
 });
 
 new MutationObserver(() => {
+  if (document.hidden) return;
   clearTimeout(sweepTimer);
   sweepTimer = window.setTimeout(sweep, SWEEP_DELAY_MS);
 }).observe(document.body, { childList: true, subtree: true });
-setInterval(sweep, SWEEP_EVERY_MS);
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) sweep();
+});
+setInterval(() => {
+  if (!document.hidden) sweep();
+}, SWEEP_EVERY_MS);
 
 browser.storage.local.get({ inline: true }).then(({ inline }) => {
   overlay.setInline(inline !== false);

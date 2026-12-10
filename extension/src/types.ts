@@ -63,7 +63,7 @@ export interface Reply {
   helper?: string;
 }
 
-export type BackgroundMessage = { api: ApiCall } | { type: "found"; found: boolean };
+export type BackgroundMessage = { api: ApiCall } | { type: "found"; found: boolean } | { type: "track" };
 export type ContentMessage = { type: "jobs"; jobs: Job[] };
 
 export const isActive = (job: Pick<Job, "state">): boolean => job.state === "queued" || job.state === "running";

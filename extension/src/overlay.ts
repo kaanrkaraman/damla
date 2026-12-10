@@ -13,6 +13,10 @@ interface Pin {
   thumb: string;
   clicked: boolean;
   pending: boolean;
+  rendered: string;
+  shown: boolean;
+  x: number;
+  y: number;
   paint(): void;
 }
 
@@ -103,7 +107,12 @@ export class Overlay {
     document.documentElement.append(host);
     addEventListener("scroll", () => this.schedule(), { capture: true, passive: true });
     addEventListener("resize", () => this.schedule());
-    setInterval(() => this.schedule(), 400);
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden && this.pins.size) this.schedule();
+    });
+    setInterval(() => {
+      if (!document.hidden && this.pins.size) this.schedule();
+    }, 400);
   }
 
   get enabled(): boolean {
@@ -132,18 +141,40 @@ export class Overlay {
 
   attach(mount: Element, post: Post): void {
     const known = this.attached.get(mount);
-    if (known) {
-      Object.assign(known, { url: post.url, label: post.label, thumb: post.thumb });
-      known.paint();
-      this.schedule();
+    if (known && this.pins.has(known)) {
+      if (known.url !== post.url || known.label !== post.label || known.thumb !== post.thumb) {
+        known.url = post.url;
+        known.label = post.label;
+        known.thumb = post.thumb;
+        known.paint();
+        this.schedule();
+      }
       return;
     }
+    // One button per post: a re-rendered player, or Instagram's "most visible reel", leaves the old mount alive.
+    for (const pin of this.pins) if (pin.url === post.url) this.drop(pin);
     const pin = this.createPin(mount, post);
     this.attached.set(mount, pin);
     this.pins.add(pin);
     this.layer.append(pin.el);
     pin.paint();
     this.schedule();
+  }
+
+  private drop(pin: Pin): void {
+    pin.el.remove();
+    this.pins.delete(pin);
+    this.attached.delete(pin.mount);
+  }
+
+  // A post modal or a sticky header over the video hides its button instead of letting it float on top.
+  private uncovered(mount: Element, x: number, y: number): boolean {
+    const hit = document.elementsFromPoint(x, y).find((el) => el.localName !== "damla-layer");
+    if (!hit) return true;
+    const dialog = hit.closest('[role="dialog"], dialog');
+    if (dialog && !dialog.contains(mount)) return false;
+    const post = mount.closest('article, [role="article"], [role="dialog"], main') ?? mount.parentElement?.parentElement ?? mount;
+    return post.contains(hit) || hit.contains(mount);
   }
 
   private createPin(mount: Element, post: Post): Pin {
@@ -161,6 +192,10 @@ export class Overlay {
       thumb: post.thumb,
       clicked: false,
       pending: false,
+      rendered: "",
+      shown: false,
+      x: Number.NaN,
+      y: Number.NaN,
       paint: () => this.paintPin(pin, button),
     };
     for (const name of PIN_EVENTS) button.addEventListener(name, (event) => event.stopPropagation());
@@ -177,11 +212,16 @@ export class Overlay {
     if (job) pin.pending = false;
     const failed = pin.clicked && this.offline && !job;
     const state = this.stateOf(job, failed, pin.pending);
+    const label = this.buttonText(state, job, failed);
+    const title = state === "done" ? t("reveal") : jobMessage(job?.msg);
+    const signature = `${state}\0${label}\0${title}`;
+    if (pin.rendered === signature) return;
+    pin.rendered = signature;
     button.dataset.state = state;
     button.disabled = state === "running" || state === "queued";
     button.innerHTML = icon(state);
-    button.append(this.buttonText(state, job, failed));
-    button.title = state === "done" ? t("reveal") : jobMessage(job?.msg);
+    button.append(label);
+    button.title = title;
   }
 
   private stateOf(job: Job | undefined, failed: boolean, pending: boolean): PinState {
@@ -220,24 +260,34 @@ export class Overlay {
 
   private place(): void {
     this.frame = 0;
+    const updates: { pin: Pin; shown: boolean; x: number; y: number }[] = [];
+    // Batch all layout reads before DOM writes to avoid forced-layout thrashing across pins.
     for (const pin of this.pins) {
       if (!pin.mount.isConnected) {
-        pin.el.remove();
-        this.pins.delete(pin);
+        this.drop(pin);
         continue;
       }
       const rect = pin.mount.getBoundingClientRect();
-      const visible =
-        this.inline &&
-        rect.width > 120 &&
-        rect.height > 80 &&
-        rect.bottom > 40 &&
-        rect.top < innerHeight &&
-        rect.right > 0 &&
-        rect.left < innerWidth;
-      pin.el.hidden = !visible;
-      if (visible)
-        pin.el.style.transform = `translate(${Math.round(Math.max(rect.left, 0) + 10)}px, ${Math.round(Math.max(rect.top, 0) + 10)}px)`;
+      const left = Math.max(rect.left, 0);
+      const top = Math.max(rect.top, 0);
+      const visibleW = Math.min(rect.right, innerWidth) - left;
+      const visibleH = Math.min(rect.bottom, innerHeight) - top;
+      const visible = this.inline && rect.width > 120 && rect.height > 80 && visibleW > 80 && visibleH > 48;
+      const x = Math.round(left + 10);
+      const y = Math.round(top + 10);
+      const shown = visible && this.uncovered(pin.mount, x + 4, y + 4);
+      updates.push({ pin, shown, x, y });
+    }
+    for (const { pin, shown, x, y } of updates) {
+      if (pin.shown !== shown) {
+        pin.shown = shown;
+        pin.el.hidden = !shown;
+      }
+      if (shown && (pin.x !== x || pin.y !== y)) {
+        pin.x = x;
+        pin.y = y;
+        pin.el.style.transform = `translate(${x}px, ${y}px)`;
+      }
     }
   }
 

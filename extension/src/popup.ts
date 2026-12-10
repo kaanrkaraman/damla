@@ -58,6 +58,7 @@ const S: State = {
 };
 
 let pollTimer = 0;
+let jobsByUrl = new Map<string, Job>();
 
 const appRoot = (): HTMLElement => {
   const app = document.getElementById("app");
@@ -89,8 +90,7 @@ const pendingJob = (url: string): Job => ({
   file: "",
   finished: 0,
 });
-const jobFor = (url: string): Job | undefined =>
-  S.jobs.find((job) => job.url === url) ?? (S.pending.has(url) ? pendingJob(url) : undefined);
+const jobFor = (url: string): Job | undefined => jobsByUrl.get(url) ?? (S.pending.has(url) ? pendingJob(url) : undefined);
 const startable = (item: Item): boolean => {
   const job = jobFor(item.url);
   return !(job && isActive(job)) && job?.state !== "done";
@@ -119,7 +119,10 @@ async function start(list: Item[]): Promise<void> {
   const items = list.map(({ url, label, thumb, generic }) => ({ url, title: generic ? "" : label, thumb }));
   const reply = await api("POST", "/jobs", { items });
   if (reply?.offline) S.offline = true;
-  else await poll();
+  else {
+    browser.runtime.sendMessage({ type: "track" }).catch(() => {});
+    await poll();
+  }
   for (const item of list) S.pending.delete(item.url);
   render();
 }
@@ -530,6 +533,8 @@ async function poll(): Promise<void> {
   const reply = await api("GET", "/jobs");
   S.offline = !!reply?.offline;
   S.jobs = reply?.jobs ?? [];
+  jobsByUrl = new Map();
+  for (const job of S.jobs) if (!jobsByUrl.has(job.url)) jobsByUrl.set(job.url, job);
   if (S.view !== "settings" || S.offline !== wasOffline) render();
   if (S.jobs.some(isActive)) pollTimer = window.setTimeout(() => void poll(), POLL_MS);
 }
