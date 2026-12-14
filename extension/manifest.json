@@ -15,7 +15,14 @@
   "background": { "service_worker": "background.js" },
   "content_scripts": [
     {
-      "matches": ["*://*.x.com/*", "*://*.twitter.com/*", "*://*.instagram.com/*", "*://*.facebook.com/*", "*://*.youtube.com/*"],
+      "matches": [
+        "*://*.x.com/*",
+        "*://*.twitter.com/*",
+        "*://*.instagram.com/*",
+        "*://*.facebook.com/*",
+        "*://*.youtube.com/*",
+        "*://*.tiktok.com/*"
+      ],
       "js": ["content.js"],
       "run_at": "document_idle"
     }

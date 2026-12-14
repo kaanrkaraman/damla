@@ -135,6 +135,9 @@
   "fbVideo": {
     "message": "Facebook-Video"
   },
+  "ttVideo": {
+    "message": "TikTok-Video"
+  },
   "msg_missing": {
     "message": "yt-dlp nicht gefunden"
   },

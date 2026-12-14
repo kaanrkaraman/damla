@@ -4,6 +4,9 @@ All notable changes to Damla. Each release section is shown to users in the upda
 
 ## [Unreleased]
 
+### Added
+- TikTok support: download buttons on videos in the For You feed and on video pages.
+
 ## [0.8.1] - 2026-12-10
 
 ### Changed

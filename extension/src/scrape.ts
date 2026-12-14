@@ -62,7 +62,7 @@ const text = (el: Element | null): string => el?.textContent?.trim() || "";
 const innerText = (el: Element | null | undefined): string => (el instanceof HTMLElement ? el.innerText : "");
 const clip = (str: string, max: number): string => (str.length > max ? `${str.slice(0, max - 1).trimEnd()}…` : str);
 
-const genericLabels = (): string[] => [t("tweetVideo"), t("igVideo"), t("ytVideo"), t("fbVideo")];
+const genericLabels = (): string[] => [t("tweetVideo"), t("igVideo"), t("ytVideo"), t("fbVideo"), t("ttVideo")];
 export const isGeneric = (label: string): boolean => genericLabels().includes(label);
 
 const X_STATUS_PATH = /^\/\w+\/status\/\d+$/;
@@ -205,12 +205,32 @@ function ytPosts(): Post[] {
   return out;
 }
 
+function ttPosts(): Post[] {
+  const out: Post[] = [];
+  for (const video of document.querySelectorAll("video")) {
+    // Feed and video pages share one player with no link to the post; the id lives only in the wrapper id (xgwrapper-0-<id>).
+    // Its parent collapses to zero height, so the button mounts on the video itself.
+    // yt-dlp ignores the user part of the URL, so leaving it empty keeps the URL stable while the author loads.
+    const id = video.closest('[id^="xgwrapper-"]')?.id.match(/\d{15,}$/)?.[0];
+    if (!id) continue;
+    const desc = innerText(video.closest("article")?.querySelector('[data-e2e$="video-desc"]'));
+    out.push({
+      url: `https://www.tiktok.com/@/video/${id}`,
+      label: clip(desc.replace(/\s+/g, " ").trim(), 140) || t("ttVideo"),
+      thumb: video.poster || "",
+      mount: video,
+    });
+  }
+  return out;
+}
+
 const COLLECTORS: Record<string, () => Post[]> = {
   "x.com": xPosts,
   "twitter.com": xPosts,
   "instagram.com": igPosts,
   "facebook.com": fbPosts,
   "youtube.com": ytPosts,
+  "tiktok.com": ttPosts,
 };
 
 export function collectPosts(): Post[] {
